@@ -1,0 +1,23 @@
+[package]
+name = "gcode-core"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.87"
+license = "MIT"
+description = "Reads G-code and does the camera math for G-code Quick Look"
+publish = false
+
+[lib]
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+miniz_oxide = { version = "0.9", features = ["with-alloc"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = "debuginfo"
+
+[profile.test]
+opt-level = 2
+overflow-checks = true

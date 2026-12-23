@@ -1,0 +1,16 @@
+_gql_camera_begin_rotation
+_gql_camera_fit
+_gql_camera_free
+_gql_camera_new
+_gql_camera_pan
+_gql_camera_roll
+_gql_camera_rotate
+_gql_camera_set_model
+_gql_camera_set_standard_view
+_gql_camera_set_viewport
+_gql_camera_state
+_gql_camera_zoom
+_gql_model_free
+_gql_model_load
+_gql_model_thumbnail
+_gql_model_view
