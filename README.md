@@ -57,6 +57,8 @@ To update:
 brew upgrade --cask gcode-quick-look
 ```
 
+After an upgrade, open the app once. Until then the preview may not work.
+
 To uninstall:
 
 ```bash
@@ -228,7 +230,8 @@ Uygulama Apple tarafından onaylanmış (notarized) değildir.
 karantina işaretini bu uygulamadan kaldırır, bu yüzden Gatekeeper onu denetlemez.
 Bunu istemiyorsanız zip dosyasını kullanın.
 
-- Güncelleme: `brew upgrade --cask gcode-quick-look`
+- Güncelleme: `brew upgrade --cask gcode-quick-look`. Güncellemeden sonra uygulamayı
+  bir kez açın, yoksa önizleme çalışmayabilir.
 - Kaldırma: `brew uninstall --cask gcode-quick-look`
 
 Zip ile:
