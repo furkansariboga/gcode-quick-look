@@ -12,16 +12,16 @@ For 3D printing and CNC. Free and open source.
 
 ## What it shows
 
-**3D printing** (Marlin, RepRap and Klipper style):
+**3D printing** (the G-code of common printer firmware):
 
 - Printed lines in the color of their feature, such as outer wall or infill, when
-  the slicer writes it in comments. PrusaSlicer, OrcaSlicer, Bambu Studio, Cura
-  and Simplify3D do. Other files are colored by height.
+  the slicer writes it in comments. Common 3D printing slicers do. Other files are
+  colored by height.
 - A slider for the layers, and travel moves if you want to see them
 - Size, layers and filament length, and the printing time when the file states it
 - Arcs, absolute and relative extrusion, and binary G-code (`.bgcode`)
 
-**CNC** (Fanuc, GRBL, LinuxCNC and Mach3 style):
+**CNC** (the G-code of common CNC controls):
 
 - Cuts, colored by depth, drilled holes and rapid moves
 - Arcs and helices in all three planes, with I/J/K or R; `G90.1`; inches and millimeters
@@ -104,7 +104,7 @@ G-code, and some of them for other files too.
 | `.nc` `.cnc` `.ngc` `.tap` `.mpf` `.eia` `.ptp` | CNC |
 
 macOS itself has no preview for any of these. Some also belong to other files:
-`.nc` to NetCDF data, `.g` to GAP and BRL-CAD, `.tap` to test reports and tape
+`.nc` to NetCDF data, `.g` to mathematics and CAD software, `.tap` to test reports and tape
 images. The app looks at the content. If it is not G-code, the preview says so,
 and thumbnails keep the plain icon. If you have another preview for such files,
 macOS decides which one it uses.
@@ -113,8 +113,8 @@ Not used, although some G-code has these extensions:
 
 - `.txt`, `.h`, `.iso`, `.min`, `.din`: mostly other files, and macOS already knows
   the first three
-- `.spf`: Siemens subprograms, which are no complete path; also a type of font
-- `.nci`: an intermediate format of Mastercam, not G-code
+- `.spf`: subprograms of some controls, which are no complete path; also a type of font
+- `.nci`: an intermediate format of CAM software, not G-code
 - `.3mf`: sliced projects. [CAD Quick Look](https://github.com/furkansariboga/cad-quick-look) shows the model in them.
 
 ## What it does not show
