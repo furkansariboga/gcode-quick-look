@@ -158,6 +158,8 @@ static NSVisualEffectView *panel(void) {
     GQLLoadedModel *_model;
     GQLCamera *_camera;
     std::shared_ptr<std::atomic<bool>> _stop;
+    NSURL *_unfinished;  // until its load finishes
+    void (^_completion)(NSError *);
 }
 
 - (instancetype)initWithFrame:(NSRect)frame {
@@ -313,10 +315,16 @@ static NSVisualEffectView *panel(void) {
     _stop = nullptr;
 }
 
+- (void)resume {
+    if (_unfinished && !_stop) [self loadURL:_unfinished completion:_completion];
+}
+
 - (void)loadURL:(NSURL *)url completion:(void (^)(NSError *))completion {
     [self cancel];
     auto stop = std::make_shared<std::atomic<bool>>(false);
     _stop = stop;
+    _unfinished = url;
+    _completion = completion;
     _message.stringValue = @"";
     _info.stringValue = _note.stringValue = _legend.stringValue = @"";
     _model = nil;  // also keeps the controls away
@@ -332,6 +340,8 @@ static NSVisualEffectView *panel(void) {
         dispatch_async(dispatch_get_main_queue(), ^{
             GQLViewerView *view = weakSelf;
             if (!view || *stop) return;
+            view->_unfinished = nil;
+            view->_completion = nil;
             [view->_spinner stopAnimation:nil];
             if (model) [view showModel:model path:path];
             else view->_message.stringValue = error.localizedDescription;

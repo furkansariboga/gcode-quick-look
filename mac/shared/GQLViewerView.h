@@ -11,6 +11,8 @@ typedef NS_ENUM(NSInteger, GQLTool) { GQLToolRotate, GQLToolMove, GQLToolZoom };
 // `completion` runs on the main thread, and not at all after a newer load.
 - (void)loadURL:(NSURL *)url completion:(nullable void (^)(NSError *_Nullable error))completion;
 - (void)cancel;
+// Starts a load again that was cancelled before it finished.
+- (void)resume;
 
 @property(nonatomic) GQLTool tool;
 // Shows the program up to a layer, or a part of a program without layers.

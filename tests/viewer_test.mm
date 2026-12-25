@@ -1,8 +1,12 @@
 // Sends real event objects to the viewer and checks what the camera does:
 // viewer-test <samples>
 #import <Cocoa/Cocoa.h>
+#import <Quartz/Quartz.h>
 
 #import "GQLViewerView.h"
+
+@interface PreviewViewController : NSViewController <QLPreviewingController>
+@end
 
 static int failures = 0;
 #define CHECK(condition)                                                                       \
@@ -109,6 +113,73 @@ static double coverage(NSBitmapImageRep *r) {
             hits += fabs(c.redComponent - background.redComponent) + fabs(c.blueComponent - background.blueComponent) > 0.05;
         }
     return total ? (double)hits / total : 0;
+}
+
+static void run(double seconds) { [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]]; }
+// Waits for a model or a message, which also end the spinner.
+static bool finished(GQLViewerView *view, NSTextField *message) {
+    NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:15];
+    while (view.stepCount == 0 && message.stringValue.length == 0 && limit.timeIntervalSinceNow > 0) run(0.02);
+    return view.stepCount > 0 || message.stringValue.length > 0;
+}
+// Quick Look can hide a preview while it loads, and show it again.
+static void hideWhileLoading(NSString *samples) {
+    NSMutableString *text = [NSMutableString stringWithString:@"G21 G90\n"];
+    for (int i = 0; i < 1000000; ++i) [text appendFormat:@"G1 X%d Y%d Z%d F900\n", i % 97, i % 89, -(i / 10000)];
+    NSString *large = [samples stringByAppendingPathComponent:@"large.nc"];
+    CHECK([text writeToFile:large atomically:YES encoding:NSUTF8StringEncoding error:nil]);
+
+    PreviewViewController *controller = [[PreviewViewController alloc] init];
+    GQLViewerView *view = (GQLViewerView *)controller.view;
+    NSTextField *message = [view valueForKey:@"_message"];
+    void (^open)(NSString *) = ^(NSString *path) {
+        [controller preparePreviewOfFileAtURL:[NSURL fileURLWithPath:path] completionHandler:^(NSError *error) { CHECK(error == nil); }];
+    };
+    [controller viewWillAppear];  // nothing to load yet
+    CHECK(view.stepCount == 0 && message.stringValue.length == 0);
+
+    open(large);
+    CHECK(finished(view, message) && view.stepCount > 0);
+    NSInteger largeSteps = view.stepCount;
+    // Hidden after it was loaded: it stays as it is.
+    view.step = 5;
+    [controller viewDidDisappear];
+    [controller viewWillAppear];
+    run(0.1);
+    CHECK(view.step == 5 && view.stepCount == largeSteps);
+
+    for (int times = 1; times <= 2; ++times) {
+        open(large);
+        for (int i = 0; i < times; ++i) {
+            run(0.05);
+            CHECK(view.stepCount == 0);  // still loading
+            [controller viewDidDisappear];
+            run(0.05);
+            [controller viewWillAppear];
+        }
+        CHECK(finished(view, message) && view.stepCount == largeSteps);
+    }
+
+    // The same for a file that can't be shown.
+    open(@"/nonexistent/a.gcode");
+    [controller viewDidDisappear];
+    [controller viewWillAppear];
+    CHECK(finished(view, message) && view.stepCount == 0);
+
+    // An old file never replaces a new one.
+    NSString *small = [samples stringByAppendingPathComponent:@"bracket.nc"];
+    open(large);
+    run(0.05);
+    [controller viewDidDisappear];
+    open(small);
+    [controller viewWillAppear];
+    CHECK(finished(view, message) && view.stepCount > 0 && view.stepCount != largeSteps);
+    NSInteger smallSteps = view.stepCount;
+    run(3);
+    [controller viewDidDisappear];
+    [controller viewWillAppear];
+    run(1);
+    CHECK(view.stepCount == smallSteps);
 }
 
 int main(int argc, char **argv) {
@@ -236,6 +307,7 @@ int main(int argc, char **argv) {
         [viewer setFrameSize:NSMakeSize(610, 410)];
         for (NSView *v in viewer.subviews)
             if ([v isKindOfClass:NSVisualEffectView.class]) CHECK(v.hidden);  // no tools on top of the message
+        hideWhileLoading(samples);
     }
     printf(failures ? "%d checks failed\n" : "all checks passed\n", failures);
     return failures != 0;

@@ -35,6 +35,13 @@
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC * 4 / 10), dispatch_get_main_queue(), ready);
 }
 
+// Quick Look can hide the view during a load and show it again without a new
+// preparePreviewOfFileAtURL:.
+- (void)viewWillAppear {
+    [super viewWillAppear];
+    [(GQLViewerView *)self.view resume];
+}
+
 - (void)viewDidDisappear {
     [super viewDidDisappear];
     [(GQLViewerView *)self.view cancel];
