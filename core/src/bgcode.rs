@@ -4,6 +4,8 @@
 use std::io::{Error, ErrorKind, Read, Result};
 
 const MAX_BLOCK: usize = 64 << 20;
+/// Pictures and empty blocks in a row. A real file has only a few.
+const MAX_SILENT: usize = 1000;
 
 pub struct Reader<R> {
     input: R,
@@ -113,9 +115,14 @@ impl<R: Read> Reader<R> {
 
 impl<R: Read> Read for Reader<R> {
     fn read(&mut self, out: &mut [u8]) -> Result<usize> {
+        let mut silent = 0;
         while self.at == self.text.len() {
             if !self.block()? {
                 return Ok(0);
+            }
+            silent += 1;
+            if silent > MAX_SILENT {
+                return Err(damaged());
             }
         }
         let n = out.len().min(self.text.len() - self.at);

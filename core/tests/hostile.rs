@@ -180,3 +180,60 @@ fn many_small_holes_far_apart_are_not_all_lost() {
     assert!(model.size[0] > 1e5, "{:?}", model.size);
     assert!(!model.groups.is_empty());
 }
+
+#[test]
+fn a_thumbnail_of_large_areas_ends_soon() {
+    let mut text = String::from("M83\nG28\n;WIDTH:19\n;HEIGHT:0.2\n");
+    for i in 0..200_000 {
+        writeln!(text, "G1 X{} Y{} Z{:.2} E1", i % 2 * 200, i * 7 % 200, 0.2 + (i % 50) as f64 * 0.01).unwrap();
+    }
+    for text in [text.clone(), text.replace("M83\nG28\n", "G21\n").replace(" E1", "")] {
+        let model = load_bytes(text.as_bytes(), &LoadOptions::thumbnail()).unwrap();
+        // More than this keeps a GPU busy for seconds.
+        assert!(model.triangle_count() < 400_000, "{}", model.triangle_count());
+        assert!(model.note().contains("Very large file"));
+        let start = Instant::now();
+        let picture = raster::render(&model, 1024, 1024);
+        assert!(start.elapsed() < Duration::from_secs(SECONDS), "{:?}", start.elapsed());
+        assert!(picture.chunks_exact(4).filter(|p| p[3] > 0).count() > 100_000);
+    }
+}
+
+#[test]
+fn a_jagged_path_is_simplified_soon() {
+    let mut text = String::from("G21 G90\nG0 X0 Y0 Z0\n");
+    for i in 0..3_000_000u32 {
+        writeln!(text, "G1 X{:.1} Y{:.3}", f64::from(i % 1024) * 0.1, f64::from(i % 2 * (i % 1024)) * 0.03 + 0.001 * f64::from(i)).unwrap();
+    }
+    let start = Instant::now();
+    let options = LoadOptions { max_segments: 200_000, max_points: 1_000_000, ..LoadOptions::default() };
+    let model = load_bytes(text.as_bytes(), &options).unwrap();
+    assert!(model.triangle_count() <= 200_000 * 6);
+    assert!(start.elapsed() < Duration::from_secs(SECONDS), "{:?}", start.elapsed());
+}
+
+#[test]
+fn binary_blocks_that_say_nothing() {
+    // Each is an empty picture. A file can hold millions of them.
+    let mut data = b"GCDE\x01\0\0\0\0\0".to_vec();
+    data.extend(b"\x05\0\0\0\0\0\0\0\0\0\0\0\0\0".repeat(1_000_000));
+    data.extend(b"\x01\0\0\0\x06\0\0\0\0\0G1 X5\n");
+    assert!(load_bytes(&data, &options()).is_err());
+}
+
+#[test]
+fn moves_that_alternate_with_travel_are_not_all_lost() {
+    let mut text = String::from("G21 G90\nG0 X0 Y0 Z0\n");
+    let mut r = Random(9);
+    for _ in 0..200_000 {
+        writeln!(text, "G0 X{} Y{}\nG1 X{} Y{}", r.below(300), r.below(300), r.below(300), r.below(300)).unwrap();
+    }
+    let model = load_bytes(text.as_bytes(), &options()).unwrap();
+    assert!(model.triangle_count() > 5_000 && model.lines.len() > 1_000, "{} {}", model.triangle_count(), model.lines.len());
+}
+
+#[test]
+fn many_open_comments() {
+    try_it("comments", &[b"G21\nG0 X0 Y0\nG1 X5\n".to_vec(), b"(()".repeat(2_000_000)].concat());
+    try_it("open", &[b"G21\nG0 X0 Y0\nG1 X5\n".to_vec(), b"(".repeat(5_000_000)].concat());
+}

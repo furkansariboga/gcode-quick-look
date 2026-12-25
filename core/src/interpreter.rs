@@ -114,6 +114,8 @@ pub struct Interpreter<'a> {
     plane: usize,
     motion: Motion,
     cycle: Cycle,
+    /// What G80 goes back to.
+    before_cycle: Motion,
     /// G99: back to R instead of the first height.
     return_to_r: bool,
     offset: Option<u16>,
@@ -165,6 +167,7 @@ impl<'a> Interpreter<'a> {
             plane: 2,
             motion: Motion::None,
             cycle: Cycle::default(),
+            before_cycle: Motion::None,
             return_to_r: false,
             offset: None,
             suspended: false,
@@ -275,6 +278,7 @@ impl<'a> Interpreter<'a> {
 
     fn block(&mut self, w: &Words) -> Result<bool> {
         let axis_words = bit(b'X') | bit(b'Y') | bit(b'Z');
+        let centers = bit(b'I') | bit(b'J') | bit(b'K');
         if self.ended {
             let moves = (w.has & axis_words != 0) && w.g_codes().iter().any(|g| *g <= 30) || w.has & axis_words != 0 && w.g_count == 0;
             self.missing.after_end |= moves;
@@ -313,10 +317,14 @@ impl<'a> Interpreter<'a> {
                     _ => other = g,
                 },
                 730 | 740 | 760 | 810..=890 if g % 10 == 0 => {
-                    new_cycle = self.motion != Motion::Cycle;
+                    if self.motion != Motion::Cycle {
+                        (new_cycle, self.before_cycle) = (true, self.motion);
+                    }
                     (self.motion, motion_here) = (Motion::Cycle, true);
                 }
-                800 => self.motion = Motion::None,
+                // A G0 on the same line stays, on either side of the G80.
+                800 if self.motion == Motion::Cycle => self.motion = self.before_cycle,
+                800 => {}
                 980 => self.return_to_r = false,
                 990 => self.return_to_r = true,
                 330 | 331 => (self.motion, motion_here) = (Motion::Line, true),
@@ -349,6 +357,9 @@ impl<'a> Interpreter<'a> {
                     other = g;
                     self.lose();
                 }
+                // Inches and millimeters on Siemens controls. On a lathe, they are
+                // cycles, and need more words.
+                700 | 710 if w.has & (bit(b'P') | bit(b'Q') | bit(b'R') | bit(b'U') | bit(b'W') | bit(b'D')) == 0 => self.inch = Some(g == 700),
                 700 | 710 | 720 | 750 | 780 | 790 | 70 | 71 => {
                     self.missing.lathe = true;
                     other = g;
@@ -399,14 +410,14 @@ impl<'a> Interpreter<'a> {
             if other == 0 && w.has & (bit(b'U') | bit(b'V') | bit(b'W')) != 0 {
                 self.unknown("U, V, W".into());
             }
-            if w.bad & axis_words != 0 && w.variable {
+            if w.bad & (axis_words | centers | bit(b'R')) != 0 && w.variable {
                 self.missing.variables = true;
             }
         }
 
         if other != 0 {
             self.special(other, w);
-        } else if (w.has | w.bad) & axis_words != 0 || (motion_here && self.motion != Motion::Rapid) || (print && w.has & bit(b'E') != 0) || (self.motion == Motion::Cycle && w.has & bit(b'R') != 0) {
+        } else if (w.has | w.bad) & axis_words != 0 || (motion_here && self.motion != Motion::Rapid) || (print && w.has & bit(b'E') != 0) || (self.motion == Motion::Cycle && w.has & bit(b'R') != 0) || (!print && matches!(self.motion, Motion::Arc(_)) && w.has & centers != 0) {
             self.travel(w, new_cycle)?;
         }
         self.ended = end;
@@ -459,8 +470,8 @@ impl<'a> Interpreter<'a> {
                 }
             }
             920 => {
-                if let Some(v) = w.get(b'E') {
-                    self.e = v;
+                if let Some(v) = w.get(b'E').filter(|v| v.abs() < 1e9) {
+                    self.e = v * unit;
                 } else if self.print && !any {
                     self.e = 0.0;
                 }
@@ -521,6 +532,10 @@ impl<'a> Interpreter<'a> {
             }
             return Ok(());
         }
+        if matches!(self.motion, Motion::Arc(_)) && w.bad & (bit(b'I') | bit(b'J') | bit(b'K') | bit(b'R')) != 0 {
+            self.missing.moves += 1; // the end is known, but not the way
+            return Ok(());
+        }
         let assumed = (0..3).any(|k| before[k] == Known::Assumed && known[k] == Known::Yes);
         if let Motion::Arc(clockwise) = self.motion {
             if self.arc(w, from, to, clockwise, kind)? {
@@ -536,7 +551,7 @@ impl<'a> Interpreter<'a> {
     fn kind_of_move(&mut self, w: &Words, from: Vec3, to: Vec3) -> Kind {
         if self.print {
             let mut extrudes = false;
-            if let Some(v) = w.get(b'E') {
+            if let Some(v) = w.get(b'E').map(|v| v * self.unit()).filter(|v| v.abs() < 1e9) {
                 // G91 also makes E relative. M83 stays when G90 comes back.
                 let delta = if self.e_relative || self.relative { v } else { v - self.e };
                 self.e += delta;
@@ -676,6 +691,7 @@ impl<'a> Interpreter<'a> {
             self.push(previous, next, kind);
             previous = next;
         }
+        self.path.moves -= u64::from(n - 1); // it is one move
         Ok(true)
     }
 
@@ -695,6 +711,9 @@ impl<'a> Interpreter<'a> {
         }
         if let Some(v) = w.get(b'R') {
             self.cycle.r = Some(v * unit);
+        }
+        if w.bad & (bit(AXES[c]) | bit(b'R')) != 0 {
+            self.cycle.z = None; // not the depth of the hole before
         }
         let shift = self.shift[c] + self.local[c];
         let start = self.cycle.initial;

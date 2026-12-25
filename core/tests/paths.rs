@@ -249,3 +249,68 @@ fn large_files_are_simplified_and_say_so() {
     let cancelled = LoadOptions { cancelled: &|| true, ..LoadOptions::default() };
     assert_eq!(load_bytes(text.as_bytes(), &cancelled).unwrap_err(), Error::Cancelled);
 }
+
+#[test]
+fn g80_goes_back_to_the_motion_before_the_cycle() {
+    let start = "G21 G90 G17\nG0 X0 Y0 Z5\n";
+    // A G0 on the line of the G80 counts, on either side of it.
+    for line in ["G0 G80 Z50", "G80 G0 Z50"] {
+        let m = read(&format!("{start}G1 Z-1 F100\nG1 X10\n{line}\nG0 X20\n"));
+        assert_eq!(travel(&m), [[10.0, 0.0, -1.0], [10.0, 0.0, 50.0], [10.0, 0.0, 50.0], [20.0, 0.0, 50.0]], "{line}");
+    }
+    // A usual first line of a CAM program.
+    let m = read(&format!("{start}G0 G17 G40 G49 G80 G90\nX50 Y50\nZ-1\nG1 X60 F100\n"));
+    is_box(&m, [50.0, 50.0, -1.0], [60.0, 50.0, -1.0]);
+    let m = read(&format!("{start}G81 X5 Y5 Z-3 R2 F50\nG80\nX40 Y40\nG1 Z-1\nX50\n"));
+    is_box(&m, [5.0, 5.0, -3.0], [50.0, 40.0, 5.0]);
+}
+
+#[test]
+fn brackets_in_a_comment() {
+    for comment in ["(TOOL (1/4 END) X500 Y500)", "(A ( B)", "((A) (B) X500)"] {
+        let m = read(&format!("G21 G90\nG0 X0 Y0 Z5\nG1 X5 F100\n{comment}\nG1 Y5\n"));
+        is_box(&m, [0.0, 0.0, 5.0], [5.0, 5.0, 5.0]);
+    }
+    // The first bracket that closes ends a comment that is never complete.
+    near(read("G21\nG0 X0 Y0 Z0\n( A ( B ) G1 X7\n").size[0], 7.0, 1e-9);
+}
+
+#[test]
+fn variables_in_arcs_and_cycles_are_not_guessed() {
+    let start = "G21 G90\nG0 X0 Y0 Z5\n";
+    for arc in ["G2 X10 Y0 I#1 J0", "G2 X10 Y0 R#1", "G2 X10 Y0 R[#1+2]"] {
+        let m = read(&format!("{start}{arc} F100\nG1 X20\n"));
+        assert_eq!(m.note(), "Incomplete picture. Not supported: variables. 1 move is not drawn.", "{arc}");
+        is_box(&m, [10.0, 0.0, 5.0], [20.0, 0.0, 5.0]);
+    }
+    // Not with the depth of the hole before.
+    for hole in ["X10 Y5 Z#1", "X10 Y5 R#1"] {
+        let m = read(&format!("{start}G81 X5 Y5 Z-3 R2 F50\n{hole}\nG80\n"));
+        assert!(m.note().contains("variables") && m.note().contains("1 move is not drawn"), "{}", m.note());
+        is_box(&m, [5.0, 5.0, -3.0], [5.0, 5.0, 2.0]);
+    }
+}
+
+#[test]
+fn units_of_siemens_controls() {
+    let m = read("G71 G90 G17 G54\nG0 X0 Y0 Z5\nG1 Z-1 F100\nG1 X10\n");
+    assert!(m.notes.is_empty() && m.unit == "mm", "{}", m.note());
+    near(read("G70\nG0 X0 Y0 Z0\nG1 X1\n").size[0], 25.4, 1e-9);
+    assert!(read("G21\nG0 X0 Y0 Z0\nG1 X5\nG71 U2 R1\n").note().contains("lathe"));
+}
+
+#[test]
+fn arcs_are_one_move_and_repeat() {
+    let m = read("G21 G90\nG0 X0 Y0 Z0\nG2 X10 Y0 I5 J0 F100\nI-5 J0\n");
+    is_box(&m, [0.0, -5.0, 0.0], [10.0, 5.0, 0.0]);
+    near(m.length, 15.0 * PI, 0.05);
+    assert_eq!(m.moves, 2);
+}
+
+#[test]
+fn filament_in_inches_and_of_absurd_length() {
+    let m = read("M104 S200\nG28\nG20\nG90\nM82\nG92 E1\nG1 Z0.01\nG1 X1 E2\n");
+    near(m.filament.unwrap(), 25.4, 1e-9);
+    let m = read(&format!("{START}M83\nG1 Z0.2\nG1 X10 E1\nG1 X20 E{}\nG1 X30 E1\n", "9".repeat(400)));
+    near(m.filament.unwrap(), 2.0, 1e-9);
+}

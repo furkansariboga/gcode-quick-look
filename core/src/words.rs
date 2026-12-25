@@ -72,6 +72,27 @@ fn blank(s: &[u8]) -> &[u8] {
     &s[n..]
 }
 
+/// Where a comment in brackets ends. Brackets in it count when all are closed;
+/// otherwise the first one ends the comment. Doesn't look far, because a line
+/// can be a megabyte with a comment at every place.
+fn comment_end(s: &[u8]) -> usize {
+    let (mut depth, mut first) = (0usize, None);
+    for (i, &c) in s.iter().enumerate().take(1000) {
+        match c {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return i;
+                }
+                first = first.or(Some(i));
+            }
+            _ => {}
+        }
+    }
+    first.or_else(|| s.iter().position(|&c| c == b')')).unwrap_or(s.len())
+}
+
 /// Skips an expression: a variable, brackets, or a function of them.
 fn expression(mut s: &[u8]) -> &[u8] {
     let mut depth = 0usize;
@@ -120,7 +141,7 @@ impl Words {
                     break;
                 }
                 b'(' => {
-                    let end = s.iter().position(|&c| c == b')').unwrap_or(s.len());
+                    let end = comment_end(s);
                     comment(&s[1..end], false);
                     s = &s[(end + 1).min(s.len())..];
                 }

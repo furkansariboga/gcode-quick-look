@@ -6,6 +6,8 @@ use crate::model::Model;
 /// Pixels per output pixel, in each direction.
 const SCALE: usize = 2;
 const MAX_SIZE: u32 = 2048;
+/// Pixels to look at for one picture: a few seconds. Real files stay far below.
+const MAX_WORK: f64 = 5e8;
 
 struct Canvas {
     width: usize,
@@ -108,9 +110,21 @@ pub fn render(model: &Model, width: u32, height: u32) -> Vec<u8> {
         }
         (0.45 + 0.6 * (-0.35 * n[0] + 0.5 * n[1] + 0.79 * n[2]).clamp(0.0, 1.0)).min(1.0) as f32
     };
+    // When all moves together are too much work, only some of them are drawn.
+    let side = if model.tube > 0.0 { 18 } else { 12 }; // indices of one move
+    let canvas_size = (w * h) as f64;
+    let work = |t: &[u32]| {
+        let [a, b, c] = [0, 1, 2].map(|k| place(model.positions[t[k] as usize]));
+        let area = ((b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])).abs() / 2.0;
+        let rows = a[1].max(b[1]).max(c[1]) - a[1].min(b[1]).min(c[1]);
+        area.min(canvas_size) + 16.0 * rows.min(h as f64)
+    };
+    let solids = || model.groups.iter().filter(|g| !g.kind.is_travel());
+    let total: f64 = solids().flat_map(|g| g.indices.chunks_exact(3)).map(work).sum();
+    let every = (total / MAX_WORK).ceil().max(1.0) as usize;
     let mut solid = false;
-    for g in model.groups.iter().filter(|g| !g.kind.is_travel()) {
-        for t in g.indices.chunks_exact(3) {
+    for g in solids() {
+        for t in g.indices.chunks(side).step_by(every).flat_map(|m| m.chunks_exact(3)) {
             let i = [t[0] as usize, t[1] as usize, t[2] as usize];
             canvas.triangle(i.map(|i| place(model.positions[i])), i.map(|i| light(model.normals[i])), g.color);
             solid = true;

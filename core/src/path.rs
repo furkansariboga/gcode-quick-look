@@ -104,19 +104,38 @@ impl Path {
                 self.simplify(options)?;
             } else {
                 // A program of nothing but large moves.
-                let mut n = 0;
-                self.thinned = true;
-                self.keep(|_, _| {
-                    n += 1;
-                    n % 2 == 1
-                });
-                if self.runs.len() <= 1 {
-                    let half = self.points.len() / 2;
-                    self.points.truncate(half.max(2));
-                }
+                self.halve();
             }
         }
         Ok(())
+    }
+
+    /// Leaves out every second run, or the end of the last one.
+    pub fn halve(&mut self) {
+        self.thinned = true;
+        if self.runs.len() <= 2 {
+            let one = usize::from(self.runs.len() == 2 && self.runs[0].kind.is_travel());
+            let mut n = 0;
+            self.keep(|_, _| {
+                n += 1;
+                n - 1 == one
+            });
+            self.points.truncate((self.points.len() / 2).max(2));
+            return;
+        }
+        // Often every second run is travel, so these are counted on their own.
+        let mut n = [0; 2];
+        self.keep(|r, _| {
+            let n = &mut n[usize::from(r.kind.is_travel())];
+            *n += 1;
+            *n % 2 == 1
+        });
+    }
+
+    /// The area of all moves but travel, for lines as wide as `width` says.
+    pub fn area(&self, width: impl Fn(&Run) -> f32) -> f64 {
+        let length = |r| self.points[self.range(r)].windows(2).map(|p| f64::from(distance(p[0], p[1]))).sum::<f64>();
+        (0..self.runs.len()).filter(|&r| !self.runs[r].kind.is_travel()).map(|r| length(r) * f64::from(width(&self.runs[r]))).sum()
     }
 
     /// Keeps the runs that `wanted` accepts.
@@ -139,6 +158,9 @@ impl Path {
 
     fn simplify(&mut self, options: &LoadOptions) -> Result<()> {
         const PART: usize = 1024; // limits the time for a long run
+        // After this many points were looked at, a part is cut in the middle, not
+        // at the worst point. Else a jagged path needs a time that is quadratic.
+        const MAX_WORK: usize = PART * 32;
         let tolerance = self.tolerance;
         let mut keep = vec![false; self.points.len()];
         let mut stack = Vec::new();
@@ -153,6 +175,7 @@ impl Path {
                 let to = (from + PART).min(range.end - 1);
                 keep[to] = true;
                 stack.push((from, to));
+                let mut work = 0;
                 while let Some((a, b)) = stack.pop() {
                     let (mut worst, mut at) = (tolerance, 0);
                     for i in a + 1..b {
@@ -161,7 +184,11 @@ impl Path {
                             (worst, at) = (d, i);
                         }
                     }
+                    work += b - a;
                     if at > 0 {
+                        if work > MAX_WORK {
+                            at = a + (b - a) / 2;
+                        }
                         keep[at] = true;
                         stack.extend([(a, at), (at, b)]);
                     }

@@ -157,7 +157,9 @@ fn read(mut file: impl Read + Seek, size: u64, options: &LoadOptions) -> Result<
     }
 
     if program.path.runs.is_empty() {
-        return Err(if missing.moves > 0 {
+        return Err(if cut {
+            "The file is too long. No move was found in its first part.".into()
+        } else if missing.moves > 0 {
             Error::Message(format!("No move can be drawn. {}", notes.join(" ")).into())
         } else {
             "This file has no G-code moves.".into()

@@ -1,7 +1,7 @@
 //! Turns moves into triangles and lines, in the order of the file.
 
 use crate::model::{Group, Kind, LoadOptions, Model, Result};
-use crate::path::{Path, Point};
+use crate::path::{Path, Point, Run};
 
 pub const KINDS: [Kind; 20] = [
     Kind::OuterWall,
@@ -31,6 +31,9 @@ const MAX_STEPS: usize = 5000;
 /// The slider steps of a program without layers.
 const PARTS: usize = 400;
 const DEFAULT_WIDTH: f32 = 0.42;
+/// How many times the moves may cover the picture. More keeps a GPU busy for
+/// seconds. Large prints need less than a tenth of it.
+const MAX_COVER: f64 = 1000.0;
 
 fn sub(a: Point, b: Point) -> Point {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -115,6 +118,18 @@ pub fn build(mut path: Path, use_layers: bool, model: &mut Model, options: &Load
         path.keep(|r, _| !r.kind.is_travel());
         hidden.push("Travel");
     }
+    let largest = model.view_size.iter().copied().fold(0.0, f64::max).max(1e-3);
+    let radius = (largest * if options.thick { 0.006 } else { 0.0025 }) as f32;
+    let print = model.print;
+    let width = |r: &Run| match r.width {
+        _ if !print => 2.0 * radius,
+        0 => DEFAULT_WIDTH,
+        w => f32::from(w) / 1000.0,
+    };
+    while path.area(width) > MAX_COVER * largest * largest && path.points.len() > 2 {
+        options.check()?;
+        path.halve();
+    }
     let mut simplified = String::new();
     if path.tolerance >= 0.01 {
         simplified = format!("Simplified to {} mm", (path.tolerance * 100.0).ceil() / 100.0);
@@ -158,8 +173,6 @@ pub fn build(mut path: Path, use_layers: bool, model: &mut Model, options: &Load
     let banded = |k: Kind| matches!(k, Kind::Extrusion | Kind::Cut);
     let mut groups: Vec<Option<Group>> = Vec::new();
     groups.resize_with(KINDS.len() * BANDS, || None);
-    let largest = model.view_size.iter().copied().fold(0.0, f64::max).max(1e-3);
-    let radius = (largest * if options.thick { 0.006 } else { 0.0025 }) as f32;
     let mut done = 0usize; // moves
     let mut step = 0usize;
     // Memory for what is certain to come.
@@ -193,8 +206,7 @@ pub fn build(mut path: Path, use_layers: bool, model: &mut Model, options: &Load
         let mut last_side = [1.0, 0.0, 0.0];
         let travel = run.kind.is_travel();
         let shape = if model.print {
-            let w = if run.width > 0 { f32::from(run.width) / 1000.0 } else { DEFAULT_WIDTH };
-            (w / 2.0, (f32::from(run.height) / 1000.0).max(0.02))
+            (width(&run) / 2.0, (f32::from(run.height) / 1000.0).max(0.02))
         } else {
             (radius, radius)
         };
